@@ -402,7 +402,7 @@ impl super::App {
     pub(super) fn xor_search(&mut self) {
         let hits = hiewlm_core::xorsearch::search_buffer(
             &self.buffer,
-            &hiewlm_core::xorsearch::DEFAULT_NEEDLES,
+            hiewlm_core::xorsearch::default_needles(),
             500,
             64 * 1024 * 1024,
         );

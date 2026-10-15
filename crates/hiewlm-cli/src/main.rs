@@ -1213,7 +1213,7 @@ fn cmd_office(file: &Path, show_macros: bool, show_matches: bool) -> Result<(Str
 fn cmd_rules(dump: Option<&str>) -> Result<String> {
     use hiewlm_core::ruledata;
     if let Some(name) = dump {
-        return ruledata::builtin(name).map(str::to_string).ok_or_else(|| {
+        return ruledata::builtin(name).ok_or_else(|| {
             anyhow!(
                 "no such table '{name}'; try: {}",
                 ruledata::builtin_names().join(", ")

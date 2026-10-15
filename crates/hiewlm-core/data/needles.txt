@@ -1,0 +1,11 @@
+http://
+https://
+This program
+kernel32
+GetProcAddress
+LoadLibrary
+\Software\Microsoft
+cmd.exe
+powershell
+User-Agent
+Content-Type

@@ -12,6 +12,14 @@ authors.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 memmap2 = "0.9"
+# Rule tables and the XOR-search needles ship compressed, not as plaintext in
+# .rdata: a malware-analysis tool must carry these indicator strings, but a
+# cleartext cluster of them trips antivirus heuristics into flagging the tool
+# itself. flate2 (pure-Rust miniz_oxide) inflates them at load.
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 
 [lints]
 workspace = true

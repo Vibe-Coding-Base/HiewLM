@@ -66,20 +66,33 @@ pub const OPS: [Op; 4] = [Op::Xor, Op::Add, Op::Sub, Op::Rol];
 
 /// Plaintexts that betray an encoded blob. Short enough to appear in a config,
 /// specific enough not to fire at random.
-pub const DEFAULT_NEEDLES: [&str; 12] = [
-    "http://",
-    "https://",
-    "This program",
-    "kernel32",
-    "GetProcAddress",
-    "LoadLibrary",
-    "\\Software\\Microsoft",
-    "cmd.exe",
-    "powershell",
-    "User-Agent",
-    "Content-Type",
-    "MZ\u{90}\u{0}",
-];
+///
+/// Shipped compressed (see `build.rs`) rather than as a plaintext cluster in
+/// `.rdata`: these are download-cradle tokens a malware-analysis tool must look
+/// for, and a cleartext run of `powershell`/`cmd.exe`/`User-Agent` next to each
+/// other trips antivirus heuristics into flagging the tool itself.
+pub fn default_needles() -> &'static [&'static str] {
+    static NEEDLES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    NEEDLES.get_or_init(|| {
+        let blob: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/needles.deflate"));
+        let text = {
+            use flate2::read::DeflateDecoder;
+            use std::io::Read;
+            let mut s = String::new();
+            DeflateDecoder::new(blob).read_to_string(&mut s).ok();
+            s
+        };
+        let mut v: Vec<&'static str> = text
+            .lines()
+            .filter(|l| !l.is_empty())
+            .map(|l| &*Box::leak(l.to_string().into_boxed_str()))
+            .collect();
+        // The encoded-PE-header needle stays a literal: "MZ" plus two bytes is
+        // not a string an antivirus flags, and it is awkward in a text file.
+        v.push("MZ\u{90}\u{0}");
+        v
+    })
+}
 
 /// One recovered plaintext.
 #[derive(Clone, Debug)]
@@ -551,7 +564,7 @@ mod tests {
     fn finds_xored_url_and_recipe() {
         let plain = b"cfg http://c2.example.top/gate.php end";
         let data: Vec<u8> = plain.iter().map(|&b| b ^ 0x5a).collect();
-        let hits = search(&data, &DEFAULT_NEEDLES, 32);
+        let hits = search(&data, default_needles(), 32);
         let hit = hits
             .iter()
             .find(|h| h.op == Op::Xor && h.key == 0x5a)
@@ -568,11 +581,11 @@ mod tests {
     fn finds_add_and_rol_encodings() {
         let plain = b"xx https://evil.top/x";
         let added: Vec<u8> = plain.iter().map(|&b| b.wrapping_add(7)).collect();
-        assert!(search(&added, &DEFAULT_NEEDLES, 32)
+        assert!(search(&added, default_needles(), 32)
             .iter()
             .any(|h| h.op == Op::Add && h.key == 7));
         let rolled: Vec<u8> = plain.iter().map(|&b| b.rotate_left(3)).collect();
-        assert!(search(&rolled, &DEFAULT_NEEDLES, 32)
+        assert!(search(&rolled, default_needles(), 32)
             .iter()
             .any(|h| h.op == Op::Rol && h.key == 3));
     }
@@ -713,7 +726,7 @@ drop=%APPDATA%\\svc.exe;fallback=http://backup.example.top/p.php;sleep=300;jitte
         data.extend(b"http://boundary.top/x".iter().map(|&b| b ^ 0x11));
         data.extend(std::iter::repeat(0xaau8).take(1000));
         let buf = EditBuffer::new(Arc::new(MemSource::new(data)));
-        let hits = search_buffer(&buf, &DEFAULT_NEEDLES, 16, 0);
+        let hits = search_buffer(&buf, default_needles(), 16, 0);
         assert!(
             hits.iter().any(|h| h.key == 0x11 && h.op == Op::Xor),
             "{hits:?}"

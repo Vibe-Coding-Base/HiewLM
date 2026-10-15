@@ -524,7 +524,7 @@ pub fn analyze(
     if opts.max_xor_bytes > 0 {
         let hits = hiewlm_core::xorsearch::search_buffer(
             buf,
-            &hiewlm_core::xorsearch::DEFAULT_NEEDLES,
+            hiewlm_core::xorsearch::default_needles(),
             64,
             opts.max_xor_bytes,
         );

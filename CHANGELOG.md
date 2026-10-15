@@ -6,6 +6,20 @@ All notable changes to hiewLM. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-10-14
+
+### Fixed
+
+- The published Windows binary could be flagged by antivirus heuristics (e.g.
+  Kaspersky "Trojan.PowerShell.Generic") because the embedded detection rules put
+  a cluster of PowerShell download-cradle tokens - `-encodedcommand`,
+  `downloadstring`, `frombase64string`, `new-object net.webclient` and friends -
+  in `.rdata` as plaintext. A malware-analysis tool must carry these indicators,
+  but it need not advertise them in cleartext: the rule tables and the XOR-search
+  needles now ship deflated and are inflated at load, so the cluster is no longer
+  a plaintext run a heuristic trips over. The same reason AV engines compress
+  their own signature sets. Rule counts and overrides are unchanged.
+
 ## [0.7.0] - 2026-09-19
 
 ### Added

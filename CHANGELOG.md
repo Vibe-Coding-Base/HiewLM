@@ -6,6 +6,23 @@ All notable changes to hiewLM. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-10
+
+### Fixed
+
+- The triage popup no longer cuts long rows off at its right edge. A row wider
+  than the popup (a PDB path, a hash, a long finding or IOC) now wraps onto
+  further lines, with each continuation line under the value column, so it is
+  read whole without Shift+←→ scrolling. The popup also grows to 140 columns on a
+  wide terminal, and the key hints moved to the bottom border so the title stops
+  being truncated too.
+
+### Documentation
+
+- The README explains how to update: hiewLM never reaches the network, so there
+  is no built-in updater; download the new release, or reinstall both tools with
+  one `cargo install --git` line.
+
 ## [0.7.1] - 2026-10-14
 
 ### Fixed

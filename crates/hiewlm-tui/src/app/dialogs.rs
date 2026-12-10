@@ -707,8 +707,6 @@ impl super::App {
                 let mut activate = false;
                 let mut close = false;
                 match key.code {
-                    Right if key.modifiers.contains(KeyModifiers::SHIFT) => self.hscroll_by(8),
-                    Left if key.modifiers.contains(KeyModifiers::SHIFT) => self.hscroll_by(-8),
                     Tab | Right => {
                         pane = pane.next();
                         sel = 0;

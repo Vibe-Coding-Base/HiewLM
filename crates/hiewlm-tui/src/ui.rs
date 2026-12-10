@@ -66,7 +66,7 @@ pub fn draw(f: &mut Frame, app: &mut App, theme: &Theme) {
                 let entries = app.triage_entries(*pane, filter);
                 let tabs: Vec<&str> = hiewlm_triage::Pane::ALL.iter().map(|p| p.label()).collect();
                 let title = format!(" Triage — {}  [{}] ", pane.label(), tabs.join(" "));
-                draw_pane_list(f, area, &title, &entries, *sel, filter, app.hscroll, theme)
+                draw_pane_list(f, area, &title, &entries, *sel, filter, theme)
             }
             Dialog::JumpList {
                 title,
@@ -250,9 +250,80 @@ fn is_warn_row(label: &str) -> bool {
     label.starts_with('!') || label.contains("[suspicious]") || label.contains("SUSPICIOUS")
 }
 
-/// A large, scrollable, filterable list of `(label, jump target)` rows. Both the
-/// header view and the triage screen are this widget with different content.
-#[allow(clippy::too_many_arguments)]
+/// Where the continuation lines of a wrapped row start, so a long value stays
+/// under its own column: after the gap that ends a `key   value` label, after a
+/// `[severity] ` tag, or else just past the row's own leading blanks.
+fn hanging_indent(label: &str, width: usize) -> usize {
+    let chars: Vec<char> = label.chars().collect();
+    let lead = chars.iter().take_while(|c| **c == ' ').count();
+    let limit = width / 2;
+    let mut i = lead;
+    while i + 1 < chars.len() && i < limit {
+        if chars[i] == ' ' && chars[i + 1] == ' ' {
+            let mut j = i;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            if j < chars.len() && j <= limit {
+                return j;
+            }
+            break;
+        }
+        i += 1;
+    }
+    if chars.get(lead) == Some(&'[') {
+        if let Some(close) = chars.iter().skip(lead).position(|c| *c == ']') {
+            let j = lead + close + 2;
+            if j <= limit && chars.get(j - 1) == Some(&' ') {
+                return j;
+            }
+        }
+    }
+    (lead + 2).min(limit)
+}
+
+/// Break `label` into lines no wider than `width`, at blanks where it can and
+/// mid-token where it must (a hash or a URL has no blanks), indenting every
+/// continuation line by [`hanging_indent`].
+fn wrap_row(label: &str, width: usize) -> Vec<String> {
+    let width = width.max(8);
+    if label.chars().count() <= width {
+        return vec![label.to_string()];
+    }
+    let indent = hanging_indent(label, width);
+    let pad = " ".repeat(indent);
+    let mut out = Vec::new();
+    let mut rest: Vec<char> = label.chars().collect();
+    let mut avail = width;
+    loop {
+        if rest.len() <= avail {
+            out.push(rest.iter().collect());
+            break;
+        }
+        // The last blank that keeps the line within `avail`, past the indent.
+        let floor = if out.is_empty() { indent } else { 0 };
+        let cut = (floor + 1..=avail)
+            .rev()
+            .find(|&k| rest[k] == ' ' && rest[k - 1] != ' ')
+            .unwrap_or(avail);
+        let line: String = rest[..cut].iter().collect();
+        out.push(line.trim_end().to_string());
+        let skip = rest[cut..].iter().take_while(|c| **c == ' ').count();
+        rest.drain(..cut + skip);
+        if rest.is_empty() {
+            break;
+        }
+        avail = width - indent;
+    }
+    for l in out.iter_mut().skip(1) {
+        l.insert_str(0, &pad);
+    }
+    out
+}
+
+/// A large, scrollable, filterable list of `(label, jump target)` rows: the
+/// triage screen. A row wider than the popup wraps onto further lines instead
+/// of being cut off, so a long path, hash or finding is read whole.
 fn draw_pane_list(
     f: &mut Frame,
     area: Rect,
@@ -260,16 +331,28 @@ fn draw_pane_list(
     entries: &[(String, Option<u64>)],
     sel: usize,
     filter: &str,
-    hscroll: usize,
     theme: &Theme,
 ) {
-    let width = 110.min(area.width.saturating_sub(2)).max(24);
+    let width = 140.min(area.width.saturating_sub(2)).max(24);
     let height = 34.min(area.height.saturating_sub(2)).max(8);
     let rect = centered(area, width, height);
     f.render_widget(Clear, rect);
 
     let inner = height.saturating_sub(2) as usize;
-    let first = if sel >= inner { sel - inner + 1 } else { 0 };
+    // Borders, the side padding and the one-blank lead-in each row gets.
+    let text_width = (width as usize).saturating_sub(5);
+    let rows: Vec<Vec<String>> = entries
+        .iter()
+        .map(|(label, _)| wrap_row(label, text_width))
+        .collect();
+    // Scroll so the selected row is whole and as low as it needs to be.
+    let mut first = sel.min(rows.len().saturating_sub(1));
+    let mut used = rows.get(first).map_or(0, Vec::len);
+    while first > 0 && used + rows[first - 1].len() <= inner {
+        first -= 1;
+        used += rows[first].len();
+    }
+
     let mut lines = Vec::with_capacity(inner);
     if entries.is_empty() {
         let msg = if filter.is_empty() {
@@ -279,7 +362,7 @@ fn draw_pane_list(
         };
         lines.push(Line::from(Span::raw(msg)));
     }
-    for (i, (label, jump)) in entries.iter().enumerate().skip(first).take(inner) {
+    'rows: for (i, ((label, jump), wrapped)) in entries.iter().zip(&rows).enumerate().skip(first) {
         let style = if i == sel {
             theme.selection()
         } else if is_warn_row(label) {
@@ -289,7 +372,12 @@ fn draw_pane_list(
         } else {
             Style::default().bg(theme.dialog_bg).fg(theme.ascii_other)
         };
-        lines.push(Line::from(Span::styled(format!(" {label}"), style)));
+        for part in wrapped {
+            if lines.len() >= inner {
+                break 'rows;
+            }
+            lines.push(Line::from(Span::styled(format!(" {part}"), style)));
+        }
     }
     let filt = if filter.is_empty() {
         String::new()
@@ -297,17 +385,13 @@ fn draw_pane_list(
         format!("[/{filter}] ")
     };
     let block = Block::default()
-        .title(format!(
-            "{title}{filt} (←→ pane - Shift+←→ scroll - type=filter - Enter jump - Esc) "
-        ))
+        .title(format!("{title}{filt}"))
+        .title_bottom(" ←→ pane - ↑↓ - type=filter - Enter jump - Esc ")
         .borders(Borders::ALL)
         .padding(Padding::horizontal(1))
         .style(theme.dialog());
     f.render_widget(
-        Paragraph::new(lines)
-            .block(block)
-            .style(theme.dialog())
-            .scroll((0, hscroll as u16)),
+        Paragraph::new(lines).block(block).style(theme.dialog()),
         rect,
     );
 }
@@ -1603,5 +1687,67 @@ mod tests {
             let out = pad_line("café-→", w);
             assert_eq!(out.chars().count(), w as usize);
         }
+    }
+
+    #[test]
+    fn long_triage_rows_wrap_under_their_value_column() {
+        let sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let label = format!("{:<16} {sha}{sha}", "SHA-256");
+        let lines = wrap_row(&label, 60);
+        assert!(lines.len() > 1, "a row wider than the popup must wrap");
+        assert!(lines.iter().all(|l| l.chars().count() <= 60));
+        // Continuation lines sit under the value, not under the key.
+        assert!(lines[1..].iter().all(|l| l.starts_with(&" ".repeat(17))));
+        // Nothing is lost: the pieces put back together are the whole value.
+        let joined: String = lines.iter().map(|l| l.trim()).collect();
+        assert!(joined.ends_with(&format!("{sha}{sha}")));
+
+        // A finding wraps at blanks, under the text after its `[severity]` tag.
+        let finding = format!("[high] {}", "word ".repeat(30));
+        let lines = wrap_row(finding.trim_end(), 50);
+        assert!(lines.len() > 1);
+        assert!(lines[1..].iter().all(|l| l.starts_with("       w")));
+        assert!(lines
+            .iter()
+            .all(|l| !l.ends_with(' ') && l.chars().count() <= 50));
+
+        // Short rows are left alone.
+        assert_eq!(
+            wrap_row("Entropy  7.9", 60),
+            vec!["Entropy  7.9".to_string()]
+        );
+    }
+
+    #[test]
+    fn triage_popup_shows_a_long_row_whole() {
+        let theme = Theme::hiew_classic();
+        let tail = "END-OF-A-VERY-LONG-FIELD";
+        let entries = vec![
+            (
+                format!("{:<16} {}{tail}", "PDB path", "C:\\build\\".repeat(20)),
+                None,
+            ),
+            (
+                "MD5              d41d8cd98f00b204e9800998ecf8427e".to_string(),
+                None,
+            ),
+        ];
+        let mut term = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        term.draw(|f| draw_pane_list(f, f.area(), " Triage ", &entries, 1, "", &theme))
+            .unwrap();
+        let buf = term.backend().buffer().clone();
+        let screen: String = (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(
+            screen.contains(tail),
+            "the end of a long row is on screen:\n{screen}"
+        );
+        assert!(screen.contains("d41d8cd98f00b204e9800998ecf8427e"));
     }
 }

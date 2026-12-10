@@ -95,6 +95,20 @@ FEATURES=full ./scripts/build-release.sh   # same, into dist/hiewlm-<os>-<arch>
 | default | 9.5 MB | 8.8 MB |
 | `--features full` | 24 MB | 30 MB |
 
+### Updating
+
+hiewLM never touches the network, so it does not check for or fetch updates on
+its own. To move to the latest release, either download the new binary from the
+Releases page (and check it against the SHA-256 sums published beside it), or let
+Cargo rebuild and replace both tools in one line:
+
+```sh
+cargo install --locked --git https://github.com/Vibe-Coding-Base/HiewLM hiewlm-tui hiewlm-cli
+```
+
+Run the same command again whenever you want the newest `main`, or add
+`--tag v0.7.2` to pin a release. The binaries land in `~/.cargo/bin`.
+
 ## Quick start
 
 ```sh
